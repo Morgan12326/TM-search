@@ -49,6 +49,51 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 <= doc_id < len(runtime_store.STORE.docs):
                     return self._send(404, "文档不存在", "text/plain; charset=utf-8")
                 return self._json(runtime_store.STORE.doc_view(doc_id, block, q, chap_start, chap_end, chapter_key))
+            if path == "/api/slice":
+                doc_id = int((query.get("id") or ["-1"])[0])
+                if not 0 <= doc_id < len(runtime_store.STORE.docs):
+                    return self._send(404, "文档不存在", "text/plain; charset=utf-8")
+                span = runtime_store.STORE.doc_span.get(doc_id)
+                if not span:
+                    return self._send(404, "文档没有坐标信息", "text/plain; charset=utf-8")
+                doc_start, doc_end = span
+                doc_chars = doc_end - doc_start
+                start = max(int((query.get("start") or ["0"])[0]), 0)
+                length_raw = (query.get("len") or [None])[0]
+                end_raw = (query.get("end") or [None])[0]
+                if length_raw not in (None, ""):
+                    end = start + max(int(length_raw), 1)
+                elif end_raw not in (None, ""):
+                    end = max(int(end_raw), start)
+                else:
+                    end = start + 600
+                end = min(end, doc_chars)
+                if start >= doc_chars:
+                    return self._send(416, "起始位置超出文档长度", "text/plain; charset=utf-8")
+                snapped = False
+                if (query.get("snap") or ["0"])[0] == "1" and end < doc_chars:
+                    window = runtime_store.STORE.corpus[doc_start + start: doc_start + end]
+                    floor = len(window) // 2
+                    cut = -1
+                    # 优先句末标点，其次省略号，最后才退到换行；都不达标就保持硬切。
+                    for marks in ("。！？", "…", "\n"):
+                        best = -1
+                        for mark in marks:
+                            pos = window.rfind(mark)
+                            if pos > best:
+                                best = pos
+                        if best >= floor:
+                            cut = best
+                            break
+                    if cut >= floor:
+                        end = start + cut + 1
+                        snapped = True
+                body = runtime_store.STORE.snippet_text(doc_start + start, doc_start + end, doc_id)
+                if (query.get("plain") or ["0"])[0] == "1":
+                    return self._send(200, body, "text/plain; charset=utf-8")
+                return self._json({"id": doc_id, "doc_chars": doc_chars,
+                                   "start": start, "end": end, "chars": end - start,
+                                   "snapped": snapped, "text": body})
             if path == "/api/list":
                 work = (query.get("work") or [""])[0]
                 scope = (query.get("scope") or [""])[0]
