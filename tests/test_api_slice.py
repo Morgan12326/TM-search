@@ -97,6 +97,21 @@ class SliceApiTests(unittest.TestCase):
 
         self.assertEqual(json_data["text"], body)
 
+    def test_slice_snap_ends_at_sentence_boundary(self):
+        data = self.get_json("/api/slice?id=%d&start=0&len=600&snap=1" % self.doc_id)
+
+        self.assertTrue(data["snapped"])
+        self.assertLessEqual(data["chars"], 600)
+        self.assertGreaterEqual(data["chars"], 300)
+        # 尾部省略号是接口补的，去掉后应以句末标点收尾。
+        self.assertIn(data["text"].rstrip("…")[-1], "。！？…")
+
+    def test_slice_without_snap_is_not_marked_snapped(self):
+        data = self.get_json("/api/slice?id=%d&start=0&len=600" % self.doc_id)
+
+        self.assertFalse(data["snapped"])
+        self.assertEqual(600, data["chars"])
+
     def test_slice_unknown_document_returns_404(self):
         self.assertEqual(404, self.get_code("/api/slice?id=99999"))
 
