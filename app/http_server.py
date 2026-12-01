@@ -70,12 +70,30 @@ class Handler(BaseHTTPRequestHandler):
                 end = min(end, doc_chars)
                 if start >= doc_chars:
                     return self._send(416, "起始位置超出文档长度", "text/plain; charset=utf-8")
+                snapped = False
+                if (query.get("snap") or ["0"])[0] == "1" and end < doc_chars:
+                    window = runtime_store.STORE.corpus[doc_start + start: doc_start + end]
+                    floor = len(window) // 2
+                    cut = -1
+                    # 优先句末标点，其次省略号，最后才退到换行；都不达标就保持硬切。
+                    for marks in ("。！？", "…", "\n"):
+                        best = -1
+                        for mark in marks:
+                            pos = window.rfind(mark)
+                            if pos > best:
+                                best = pos
+                        if best >= floor:
+                            cut = best
+                            break
+                    if cut >= floor:
+                        end = start + cut + 1
+                        snapped = True
                 body = runtime_store.STORE.snippet_text(doc_start + start, doc_start + end, doc_id)
                 if (query.get("plain") or ["0"])[0] == "1":
                     return self._send(200, body, "text/plain; charset=utf-8")
                 return self._json({"id": doc_id, "doc_chars": doc_chars,
                                    "start": start, "end": end, "chars": end - start,
-                                   "text": body})
+                                   "snapped": snapped, "text": body})
             if path == "/api/list":
                 work = (query.get("work") or [""])[0]
                 scope = (query.get("scope") or [""])[0]
